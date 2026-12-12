@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DEP-CON Diagnostic v0.2.1 public installer.
-# Bootstrap trust: provision /etc/dcd/release-public.pem out of band first.
+# The release public key is embedded. A missing /etc/dcd/release-public.pem is created automatically.
 set -euo pipefail
 
 if [[ ${EUID} -ne 0 ]]; then
@@ -11,10 +11,29 @@ for cmd in curl openssl tar python3 systemctl useradd install; do
   command -v "$cmd" >/dev/null || { echo "Missing command: $cmd" >&2; exit 1; }
 done
 KEY=/etc/dcd/release-public.pem
+if [[ ! -e "$KEY" && ! -L "$KEY" ]]; then
+  install -d -m 755 -o root -g root /etc/dcd
+  KEY_TMP=$(mktemp)
+  cat > "$KEY_TMP" <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvjQV/k29Ykp+wN7cLpD9
+k+8A593DEqisbYjetIrStbLvIDu5i5Umz0OPZeElapBONBF+vOFd9nXnRAzvHdbR
+THOaFmI8MZwAHC9F92NlRBM1KKy9UAs8nmswTt0ARuDRMDM91biT1sSv5pkm06DS
+cWigQVYdD+ugF2UcSIKmoI9+N6wJSidG6LVSI7DblpKs6ipIul66MVkH0kNuzHxL
+brjzD9M2LF+NKhpVLXlyJC/xRYpd0ePaPsgTNQLMNYueN8eVWv5oljfo55LYryAl
+znyCsoDItApO/FqDFWrREtRXgQHL1nqhT+5Cp3HGmHx237hK1+nbnHFngMC1XzXN
+4/9eOs9TwKeROuJt67Oj2RKCETdjjXh1kCJSZc91VNgIo7HQwjsbAa9bG7NYQE+W
+zu4hO29p59RmY3BAHtBSd51Wp/Tsd8zqXbCHYknq5NwCTta1dm/vcczpZAr66EON
+qhvY3QRoWoy2nIWWMwBfmP4rDMtz1LxDchqsKbVg3/hXAgMBAAE=
+-----END PUBLIC KEY-----
+PEM
+  install -m 644 -o root -g root "$KEY_TMP" "$KEY"
+  rm -f "$KEY_TMP"
+fi
 KEY_MODE=$(stat -c '%a' "$KEY" 2>/dev/null || echo 777)
 if [[ ! -f "$KEY" || -L "$KEY" ]] || [[ $(stat -c '%u' "$KEY" 2>/dev/null || echo 1) != 0 ]] || (( (8#$KEY_MODE & 8#022) != 0 )); then
   echo "Trusted root-owned release verification key missing or untrusted: $KEY" >&2
-  echo 'Provision your existing DCD-Signing/release-public.pem on the Pi first.' >&2
+  echo 'An existing release verification key must be owned by root and not writable by other users.' >&2
   exit 1
 fi
 if [[ -e /opt/dcd || -e /etc/systemd/system/dcd.service || -e /usr/local/bin/dcd ]] || id dcd >/dev/null 2>&1; then
